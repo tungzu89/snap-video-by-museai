@@ -50,6 +50,15 @@ Khi người dùng gửi gói ZIP này và yêu cầu cài/dựng Snap video by 
 
 - Dùng **yt-dlp** để resolve link: lấy tiêu đề, người đăng, thumbnail, thời lượng
   và danh sách format (từ thấp tới cao, tối đa 4K nếu nguồn có).
+- **Chuẩn hoá URL trước khi bóc (bản sửa 27/11/2026):** link người dùng dán
+  phải được server chuẩn hoá trước khi gọi yt-dlp:
+  - Đi theo các link rút gọn chính thức (`b23.tv`, `vm.tiktok.com`,
+    `vt.tiktok.com`, link share của Facebook…) tới địa chỉ đích thật.
+  - Gọt tiền tố ngôn ngữ khỏi URL Bilibili: `bilibili.com/<locale>/video/…`
+    (ví dụ `/vi/`) → `bilibili.com/video/…` — để nguyên tiền tố là yt-dlp
+    không nhận diện được extractor Bilibili và báo "không tìm thấy" oan.
+  - Bỏ các tham số tracking (`spm_id_from`, `vd_source`, `utm_*`…); GIỮ
+    tham số `p` (phần) của video Bilibili nhiều phần.
 - Dùng **yt-dlp + ffmpeg** để tải format người dùng chọn: nếu nguồn phát hình và
   tiếng tách riêng thì ffmpeg ghép lại thành một file MP4 duy nhất.
 - Giới hạn cứng: **tối đa 80MB mỗi video** — format nào vượt thì không cho chọn
@@ -66,19 +75,51 @@ Khi người dùng gửi gói ZIP này và yêu cầu cài/dựng Snap video by 
   format đã chọn, dung lượng, thời gian) lưu vào cơ sở dữ liệu của Space để hiện
   trong mục "Đã snap".
 
-## Luật cứng về môi trường chạy và báo lỗi (rút ra từ sự cố thật)
+## Luật cứng về kiến trúc tải (bản sửa 27–28/11/2026 — THAY THẾ cách làm cũ)
 
-- **yt-dlp có thể biến mất khỏi môi trường chạy của Space** — đã xảy ra thật:
-  resolve chết với MỌI link dù link hoàn toàn tốt. Đường resolve/tải phải tự
-  kiểm tra yt-dlp có chạy được không trước khi dùng; nếu thiếu thì fallback
-  sang module Python của yt-dlp, thiếu nữa thì tự cài lại rồi mới chạy tiếp —
-  không được chết im lặng.
+Ba thay đổi dưới đây là kiến trúc chuẩn hiện tại. Dựng theo cách cũ (cài
+yt-dlp nổi trên môi trường, tải đồng bộ trong một lượt xử lý) là tái tạo lại
+đúng chuỗi sự cố đã xảy ra thật — KHÔNG làm vậy.
+
+1. **yt-dlp PHẢI được đóng gói chết vào trong chính Space** tại
+   `server/vendor/yt-dlp` (bản zipapp chính thức, ~3MB) và mọi lệnh
+   resolve/tải đều gọi đúng file đóng gói này. Lý do: môi trường chạy của
+   Space bị dựng lại theo thời gian và yt-dlp cài bằng pip trên môi trường
+   **đã biến mất thật hai lần**, làm resolve chết với MỌI link dù link hoàn
+   toàn tốt. File nằm trong thư mục của Space thì không lần dựng lại nào gỡ
+   được. KHÔNG dựa vào pip install lúc chạy làm đường chính; đường đóng gói
+   là đường duy nhất được tin cậy.
+2. **Lượt tải PHẢI chạy bằng job nền, không chạy trong một action duy nhất.**
+   Cấu trúc: một action `startDownload` khởi động job tải trên server (job
+   chạy NGOÀI ngân sách thời gian của từng request) → client poll một action
+   `finishDownload` → job xong thì file hoàn chỉnh được chuyển/lưu vào kho
+   theo từng khúc (bản chuẩn: khúc 3MB) và dòng lịch sử được ghi/cập nhật.
+   Lý do: lượt tải nào kéo dài quá ~30 giây trong một request là **chết lặng**
+   ở tầng truyền tải, không lưu được gì và không báo lỗi tử tế — YouTube và
+   X dính nặng nhất. Hệ quả phải báo trung thực: nếu tiến trình server khởi
+   động lại GIỮA một lượt tải thì job đó mất — giao diện hiện đúng thông báo
+   "lượt tải bị gián đoạn, thử lại" chứ không treo im.
+3. **YouTube gặp tường bot thì tự thử lại bằng client android:** khi yt-dlp
+   trả về lỗi kiểu "Sign in to confirm you're not a bot" với client mặc
+   định, resolve/tải thử lại với
+   `extractor_args: youtube:player_client=android`. Khi tường đang lên,
+   đường này tạm thời chỉ lấy được tới khoảng 360p — nói thẳng giới hạn đó
+   cho người dùng, không hứa chất lượng cao trong lúc tường bot.
+4. **Ánh xạ lỗi "không tìm thấy" phải HẸP:** chỉ hiện "không tìm thấy video /
+   video không còn tồn tại" khi yt-dlp báo rõ tín hiệu không tồn tại/404.
+   Tín hiệu bị nền tảng chặn (CDN trả 403 cho IP server — ca Bilibili: thông
+   tin video vẫn bóc được nhưng file không tải được từ server) phải hiện
+   thông báo riêng kiểu "nền tảng chặn tải từ máy chủ", TUYỆT ĐỐI không rơi
+   về "không tìm thấy".
+
+## Luật cứng về báo lỗi (rút ra từ sự cố thật)
+
 - **Báo lỗi phải nói đúng lý do thật**, theo ngôn ngữ người dùng đang chọn:
   thiếu công cụ, link hỏng/không tồn tại, video riêng tư, bị nền tảng chặn,
-  quá thời gian xử lý là các lỗi khác nhau và phải hiện khác nhau. TUYỆT ĐỐI
-  không giấu lỗi thật rồi thay bằng một câu chung chung kiểu "Không bóc được
-  video. Kiểm tra lại link rồi thử lại nhé." — người dùng đã từng bị câu đó
-  đánh lừa, tưởng link hỏng trong khi lỗi nằm ở máy chủ.
+  lượt tải bị gián đoạn là các lỗi khác nhau và phải hiện khác nhau. TUYỆT
+  ĐỐI không giấu lỗi thật rồi thay bằng một câu chung chung kiểu "Không bóc
+  được video. Kiểm tra lại link rồi thử lại nhé." — người dùng đã từng bị
+  câu đó đánh lừa, tưởng link hỏng trong khi lỗi nằm ở máy chủ.
 
 ## Luật cứng về định dạng — chuẩn iPhone (quan trọng nhất)
 
@@ -110,13 +151,16 @@ Khi người dùng gửi gói ZIP này và yêu cầu cài/dựng Snap video by 
 
 ## Giới hạn nền tảng phải biết
 
-- Mỗi lượt xử lý (action) của Space có ngân sách khoảng **30 giây**: resolve thì
-  nhẹ, nhưng tải + ghép + chuyển mã phải xong trong ngân sách đó. Hệ quả:
-  clip ngắn kiểu TikTok là trường hợp dùng chính và chạy tốt; video dài
-  nhiều phút ở chất lượng cao có thể quá giờ và không lưu được gì.
-- Khi người dùng gặp lỗi quá giờ với video dài, hướng xử lý là khuyên chọn mức
-  chất lượng thấp hơn hoặc video ngắn hơn — nói thẳng đây là giới hạn của lượt
-  xử lý trong Space, không phải giới hạn của TikTok/YouTube.
+- Resolve chạy trong một action bình thường (nhẹ). **Tải + ghép + chuyển mã
+  chạy bằng job nền** (xem luật kiến trúc ở trên) nên KHÔNG còn bị ngân sách
+  ~30 giây của một request giết giữa chừng — video dài nhiều phút vẫn tải
+  được trọn, miễn dưới cap 80MB.
+- Giới hạn thật còn lại: (a) job tải bị mất nếu server khởi động lại giữa
+  lượt tải — báo "bị gián đoạn, thử lại"; (b) YouTube khi tường bot lên thì
+  đường android tạm cap ~360p; (c) Instagram cần phiên đăng nhập, Bilibili
+  bị CDN chặn tải từ IP server, Douyin không hỗ trợ — ba nền tảng này là
+  tường của chính nền tảng, không phải lỗi của tool, và thông báo lỗi phải
+  nói đúng như vậy.
 
 ## Kiểm chứng trước khi giao (bắt buộc)
 
@@ -137,6 +181,12 @@ Khi người dùng gửi gói ZIP này và yêu cầu cài/dựng Snap video by 
       toàn bộ giao diện và thông báo lỗi đổi sang tiếng Anh; mở lại trang vẫn
       giữ nguyên lựa chọn.
 - [ ] Lịch sử bắt đầu trống — không có dữ liệu mẫu hay dữ liệu của người khác.
+- [ ] yt-dlp đóng gói tại `server/vendor/yt-dlp` được dùng thật: kiểm chứng
+      trong môi trường KHÔNG có yt-dlp hệ thống mà resolve/tải vẫn chạy.
+- [ ] Tải một video dài (vài phút, ví dụ một link X dài): job nền chạy trọn,
+      file hoàn chỉnh hiện trong "Đã snap" — không chết ở mốc ~30 giây.
+- [ ] Dán một link rút gọn (ví dụ `b23.tv` hoặc `vt.tiktok.com`): resolve ra
+      đúng video đích, không báo "không tìm thấy".
 
 ## Riêng tư
 
@@ -200,6 +250,15 @@ The UI defaults to Vietnamese; keep these strings verbatim for the Vietnamese UI
 
 - Use **yt-dlp** to resolve links: title, uploader, thumbnail, duration, and
   the format list (lowest to highest, up to 4K when the source offers it).
+- **Normalize the URL before extraction (2026-11-27 fix):** the server must
+  normalize the pasted URL before calling yt-dlp:
+  - Follow official short links (`b23.tv`, `vm.tiktok.com`, `vt.tiktok.com`,
+    Facebook share links…) to their real destination.
+  - Strip locale prefixes from Bilibili URLs: `bilibili.com/<locale>/video/…`
+    (e.g. `/vi/`) → `bilibili.com/video/…` — with the prefix left in, yt-dlp
+    misses the Bilibili extractor and falsely reports "not found".
+  - Drop tracking parameters (`spm_id_from`, `vd_source`, `utm_*`…); KEEP
+    the `p` (part) parameter of multi-part Bilibili videos.
 - Use **yt-dlp + ffmpeg** to download the chosen format; when the source serves
   video and audio separately, ffmpeg merges them into a single MP4.
 - Hard cap: **80MB per video** — formats above the cap are not selectable, or
@@ -216,16 +275,51 @@ The UI defaults to Vietnamese; keep these strings verbatim for the Vietnamese UI
   title, thumbnail, chosen format, size, timestamp) in the Space's database
   for the "Đã snap" history.
 
-## Hard rules on runtime environment and error reporting (from a real incident)
+## Hard rules on download architecture (2026-11-27/28 fixes — these REPLACE the old approach)
 
-- **yt-dlp can disappear from the Space's runtime environment** — this really
-  happened: resolving failed for EVERY link even though the links were fine.
-  The resolve/download path must check that yt-dlp actually runs before using
-  it; if it is missing, fall back to the yt-dlp Python module, and if that is
-  missing too, reinstall yt-dlp before continuing — never die silently.
+The three changes below are the current standard architecture. Building the
+old way (yt-dlp installed loosely into the environment, downloads running
+synchronously inside one action) recreates the exact incident chain that
+really happened — do NOT build it that way.
+
+1. **yt-dlp MUST be vendored inside the Space itself** at
+   `server/vendor/yt-dlp` (the official zipapp, ~3MB), and every
+   resolve/download command must call that vendored file. Reason: the
+   Space's runtime environment gets rebuilt over time, and a pip-installed
+   yt-dlp **really disappeared twice**, killing resolves for EVERY link
+   while the links were fine. A file inside the Space's own directory
+   survives every rebuild. Do NOT rely on a runtime pip install as the
+   primary path; the vendored copy is the only trusted one.
+2. **Downloads MUST run as background jobs, never inside a single action.**
+   Shape: a `startDownload` action starts a download job on the server (the
+   job runs OUTSIDE any single request's time budget) → the client polls a
+   `finishDownload` action → when the job completes, the finished file is
+   transferred/stored in chunks (reference build: 3MB chunks) and the
+   history row is written/updated. Reason: any download running longer
+   than ~30 seconds inside one request **died silently** at the transport
+   layer, saving nothing and reporting no useful error — YouTube and X
+   were hit hardest. Honest consequence: if the server process restarts
+   MID-download, that job is lost — the UI must show a truthful
+   "download interrupted, please try again" message, not hang silently.
+3. **YouTube bot wall → retry with the android client:** when yt-dlp
+   returns a "Sign in to confirm you're not a bot" style error with the
+   default client, retry resolve/download with
+   `extractor_args: youtube:player_client=android`. While the wall is up
+   this path caps at roughly 360p — state that limit honestly to the user;
+   do not promise high quality during a bot wall.
+4. **Keep the "not found" error mapping NARROW:** show "video not found /
+   no longer exists" ONLY when yt-dlp reports an explicit
+   unavailability/404 signal. Platform-block signals (the CDN returns 403
+   to server IPs — the Bilibili case: metadata resolves fine but the file
+   cannot be downloaded from a server) must get their own "the platform
+   blocks server downloads" message and must NEVER fall through to
+   "not found".
+
+## Hard rules on error reporting (from a real incident)
+
 - **Error messages must state the real reason**, in the user's selected
   language: missing tool, broken/nonexistent link, private video, platform
-  block, and processing timeout are different failures and must read
+  block, and interrupted download are different failures and must read
   differently. NEVER hide the real error behind one generic line like
   "Could not extract the video. Check the link and try again." — that exact
   line once fooled the user into thinking their link was broken when the
@@ -261,13 +355,17 @@ Lessons paid for with real bugs; do not skip them:
 
 ## Platform limits to know
 
-- Each Space action has a budget of roughly **30 seconds**: resolving is light,
-  but download + merge + transcode must finish inside that budget. Short
-  TikTok-style clips are the primary use case and work well; long,
-  high-quality videos may time out and save nothing.
-- When a long video times out, advise a lower quality or a shorter video —
-  and state plainly that this is the Space's per-action limit, not a
-  TikTok/YouTube limit.
+- Resolving runs inside a normal action (light). **Download + merge +
+  transcode run as a background job** (see the architecture rules above),
+  so they are no longer killed by the ~30-second per-request budget —
+  multi-minute videos download completely, as long as they stay under the
+  80MB cap.
+- The real remaining limits: (a) a download job is lost if the server
+  restarts mid-download — report "interrupted, try again"; (b) during a
+  YouTube bot wall the android path caps at ~360p; (c) Instagram needs a
+  logged-in session, Bilibili's CDN blocks file downloads from server IPs,
+  and Douyin is unsupported — those three are walls of the platforms
+  themselves, not bugs in this tool, and error messages must say so.
 
 ## Verification (mandatory before hand-over)
 
@@ -286,6 +384,13 @@ Lessons paid for with real bugs; do not skip them:
 - [ ] The language selector at the bottom works: switching to English turns
       the whole UI and error messages English, and the choice survives a reload.
 - [ ] History starts empty — no sample data, nobody else's data.
+- [ ] The vendored yt-dlp at `server/vendor/yt-dlp` is really used: verify
+      in an environment with NO system yt-dlp that resolve/download still work.
+- [ ] Download a long video (several minutes, e.g. a long X link): the
+      background job completes and the full file appears in "Đã snap" —
+      nothing dies at the ~30-second mark.
+- [ ] Paste a short link (e.g. `b23.tv` or `vt.tiktok.com`): it resolves to
+      the correct target video, not "not found".
 
 ## Privacy
 
