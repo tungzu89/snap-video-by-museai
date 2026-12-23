@@ -1,59 +1,43 @@
 # Snap video by Monz
 
-**Tải video gốc sạch watermark từ TikTok, YouTube, Facebook, Bilibili, Instagram và X.**
-**Download original, watermark-free videos from TikTok, YouTube, Facebook, Bilibili, Instagram, and X.**
+**An open-source agent skill that rebuilds a watermark-free video downloader inside your own Muse.**
 
----
+Paste a link from TikTok, YouTube, Facebook, Bilibili, Instagram, or X — get the original video back, clean, with quality options up to 4K, delivered as an iPhone-ready MP4 (H.264 + AAC) that saves straight to the Photos library.
 
-## Tiếng Việt
+[🇻🇳 Tiếng Việt](README.vi.md)
 
-Gói này chứa skill `snap_video_by_monz`: bản đặc tả đầy đủ để dựng tool tải video
-"Snap video by Monz" — dán link là bóc ra video gốc sạch watermark, chọn được
-chất lượng tới 4K, tải về iPhone dạng MP4 chuẩn H.264 + AAC, lưu thẳng vào
-thư viện Ảnh. Backend chạy bằng yt-dlp + ffmpeg, tối đa 80MB mỗi video,
-chỉ tải video công khai.
+## Why a skill, not an app?
 
-### Cách dùng
+Most downloaders ask you to trust a random website with your links. This package works the other way around: it is a single `SKILL.md` specification that your own AI agent reads and uses to build the tool for you, inside your own account, with your own history. Nothing to install, no third-party downloader site, no account to create.
 
-1. Chỉ cần gửi link repo này cho Muse của bạn — không cần tải file gì cả
-   (trên điện thoại GitHub cũng không hiện nút tải ZIP).
-2. Nhắn: "Đọc skill trong link này rồi dựng Snap video by Monz cho tao."
-3. Muse sẽ tự dựng một Không gian (Space) riêng trong tài khoản của bạn,
-   kiểm chứng bằng link thật, rồi giao cho bạn dùng.
+## How to use
 
-### Lưu ý
+1. Send your Muse the link to this repo — no file download needed (GitHub's mobile site doesn't even show a ZIP download button).
+2. Say: *"Read the skill in this link and build Snap video by Monz for me."*
+3. Your Muse builds a dedicated Space in your account, verifies it against a real public link, and hands it over ready to use.
 
-- Bản của bạn bắt đầu với lịch sử trống và chạy bằng tài khoản Muse của bạn.
-- Clip ngắn kiểu TikTok chạy tốt nhất; video dài ở chất lượng cao
-  có thể phải hạ chất lượng xuống.
-- Douyin không còn được hỗ trợ — nền tảng này chặn tải từ server,
-  tool sẽ báo rõ khi gặp link Douyin.
-- Tool có mục chọn ngôn ngữ Tiếng Việt / English ở dưới cùng trang.
+## Features
 
----
+- **Six platforms** — TikTok, YouTube, Facebook, Bilibili, Instagram, and X
+- **Watermark-free originals** — the source video, not a screen recording
+- **Quality picker** — choose your resolution, up to 4K
+- **iPhone-ready output** — MP4 with H.264 video + AAC audio, saves straight to Photos
+- **Snap history** — every download is kept in a list for one-tap re-download
+- **Honest errors** — failures report the real reason (private video, blocked platform, oversized file), never a generic "could not fetch"
+- **Bilingual UI** — English / Tiếng Việt switch built into the tool
 
-## English
+## How it works
 
-This package contains the `snap_video_by_monz` skill: the complete build
-specification for the "Snap video by Monz" downloader — paste a link and get the
-original, watermark-free video, with quality options up to 4K, delivered as an
-iPhone-ready MP4 (H.264 + AAC) that saves straight to the Photos library.
-The backend runs on yt-dlp + ffmpeg, capped at 80MB per video,
-public videos only.
+The skill in [`snap-video-by-monz/SKILL.md`](snap-video-by-monz/SKILL.md) is the complete build specification: interface, backend behavior, and hard rules learned from running the tool in production. The backend it specifies runs on [yt-dlp](https://github.com/yt-dlp/yt-dlp) + [ffmpeg](https://ffmpeg.org/), resolves public links server-side, transcodes to H.264 + AAC when needed, and self-heals if yt-dlp disappears from the runtime.
 
-### How to use
+## Limitations
 
-1. Just send your Muse the link to this repo — no file download needed
-   (GitHub's mobile site doesn't even show a ZIP download button).
-2. Say: "Read the skill in this link and build Snap video by Monz for me."
-3. Your Muse builds a dedicated Space inside your own account, verifies it
-   against a real public link, and hands it over ready to use.
+- Public videos only, 80MB max per download
+- Short clips (TikTok style) work best; long videos at high quality may need a lower quality setting
+- Douyin is not supported — it blocks server-side downloads, and the tool says so clearly when it sees a Douyin link
+- Bilibili metadata resolves, but its CDN may block downloads from some server IPs
+- Your copy starts with an empty history and runs under your own Muse account
 
-### Notes
+## License
 
-- Your copy starts with an empty history and runs under your own Muse account.
-- Short clips (TikTok style) work best; long videos at high quality
-  may need a lower quality setting.
-- Douyin is no longer supported — it blocks server-side downloads,
-  and the tool says so clearly when it sees a Douyin link.
-- The tool includes a Tiếng Việt / English language switch at the bottom of the page.
+[MIT](LICENSE) — built by [@tungzu89](https://github.com/tungzu89). Forks and reuse welcome; that is the point of publishing it as a skill.
